@@ -38602,6 +38602,9 @@ function parseAttendancePage(html) {
     const day = { date: date3, isWorkday: label === "" };
     if (label) day.label = label;
     if (/jbc-table-warning/.test(row.getAttribute("class") ?? "")) day.pendingApproval = true;
+    const leaveLink = cells[ATTENDANCE_COLUMNS - 1].querySelector('a[href*="applied_id="]');
+    const leaveId = /applied_id=(\d+)/.exec(leaveLink?.getAttribute("href") ?? "")?.[1];
+    if (leaveId) day.leaveRequestId = leaveId;
     if (isTime(text(3))) day.clockIn = text(3);
     if (isTime(text(4))) day.clockOut = text(4);
     const worked = minutes(text(5));
@@ -38832,9 +38835,10 @@ function parseWithdrawPage(html) {
   return link?.getAttribute("href")?.replace(/&amp;/g, "&");
 }
 var LEAVE_LIST_COLUMNS = 7;
+var RANGE_MARK = /[～~〜]/;
 function datesIn(text) {
   const found = [];
-  const pattern = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})|(\d{1,2})\/(\d{1,2})\/(\d{4})/g;
+  const pattern = /(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})|(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/g;
   for (const m of text.matchAll(pattern)) {
     const [y, mo, d] = m[1] ? [m[1], m[2], m[3]] : [m[6], m[4], m[5]];
     const date3 = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
@@ -38876,10 +38880,21 @@ function parseLeaveListPage(html) {
       leaveTypeName: text(3),
       ...datesIn(text(4))[0] ? { requestedOn: datesIn(text(4))[0] } : {},
       ...amount ? { days: Number(amount[1]) } : length !== void 0 && length > 0 ? { minutes: length, time: { start: span[1], end: span[2] } } : {},
-      ...text(6) ? { reason: text(6) } : {}
+      ...text(6) ? { reason: text(6) } : {},
+      ...dates.length === 1 && RANGE_MARK.test(text(1)) ? { openEnded: true } : {}
     });
   }
   return rows;
+}
+function parseLeaveInfoPage(html) {
+  for (const row of parse3(html).querySelectorAll("tr")) {
+    const heading = clean(row.querySelector("th")?.text);
+    if (!/desired.*date|希望日/i.test(heading)) continue;
+    const dates = datesIn(clean(row.querySelector("td")?.text));
+    if (dates.length === 0) break;
+    return { from: dates[0], to: dates.at(-1) };
+  }
+  throw new ParseError("leave request", "the request page has no readable dates");
 }
 function parseHolidayWorkFormPage(html) {
   const root = parse3(html);
@@ -39054,9 +39069,15 @@ var HttpJobcanClient = class {
   async listLeaveRequests(range) {
     const today = await this.getToday();
     const window = range ?? { from: addDays(today, -LIST_DAYS_BACK), to: addDays(today, LIST_DAYS_AHEAD) };
-    const rows = parseLeaveListPage((await this.page(`/employee/holiday/?${termQuery(window)}`)).body);
+    const listed = parseLeaveListPage((await this.page(`/employee/holiday/?${termQuery(window)}`)).body);
+    const rows = await Promise.all(listed.map((row) => row.openEnded ? this.withFullRange(row) : row));
     const { holidays, hourlyLeaveDayMinutes } = await this.leaveFormPage();
     return rows.map((row) => toLeaveRequest(row, holidays, hourlyLeaveDayMinutes));
+  }
+  /** A list row whose range the list cut short, completed from the request's own page. */
+  async withFullRange(row) {
+    const { to } = parseLeaveInfoPage((await this.page(`/employee/holiday/info?applied_id=${row.id}`)).body);
+    return { ...row, to };
   }
   async getLeaveRequest(id) {
     return (await this.listLeaveRequests()).find((r) => r.id === id);
@@ -39428,7 +39449,7 @@ function planAttendance(input, ctx2) {
       days.push(skip("pending_approval"));
       continue;
     }
-    const leaves = ctx2.requests.filter((r) => isActive2(r) && rangeContains(r, date3));
+    const leaves = ctx2.requests.filter((r) => isActive2(r) && (rangeContains(r, date3) || r.id === sheet.leaveRequestId));
     const fullDay = leaves.find((r) => r.unit === "full_day" || r.unit === "partial_day");
     if (fullDay) {
       days.push(skip("full_day_leave", fullDay.id));

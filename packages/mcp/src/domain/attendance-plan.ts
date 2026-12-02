@@ -183,7 +183,8 @@ export function planAttendance(input: AttendancePlanInput, ctx: AttendancePlanCo
       continue;
     }
 
-    const leaves = ctx.requests.filter((r) => isActive(r) && rangeContains(r, date));
+    // the timesheet's own leave mark counts too, in case the request's dates were misread
+    const leaves = ctx.requests.filter((r) => isActive(r) && (rangeContains(r, date) || r.id === sheet.leaveRequestId));
     const fullDay = leaves.find((r) => r.unit === "full_day" || r.unit === "partial_day");
     if (fullDay) {
       days.push(skip("full_day_leave", fullDay.id));

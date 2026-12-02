@@ -5,11 +5,12 @@ import {
   hasLeaveListTable,
   parseAttendancePage,
   parseLeaveFormPage,
+  parseLeaveInfoPage,
   parseLeaveListPage,
   ParseError,
   statusOf,
 } from "../../src/client/http/parsers.js";
-import { attendancePage, HOLIDAYS, leaveFormPage, leaveListPage, type ListRow } from "./pages.js";
+import { attendancePage, HOLIDAYS, leaveFormPage, leaveInfoPage, leaveListPage, type ListRow } from "./pages.js";
 
 describe("parseAttendancePage", () => {
   const page = attendancePage(
@@ -30,7 +31,7 @@ describe("parseAttendancePage", () => {
   it("reads each day, with the date taken from the link", () => {
     expect(parseAttendancePage(page).days).toEqual([
       { date: "2026-10-01", isWorkday: true, clockIn: "10:00", clockOut: "19:00", workedMinutes: 480, breakMinutes: 60 },
-      { date: "2026-10-02", isWorkday: true },
+      { date: "2026-10-02", isWorkday: true, leaveRequestId: "9" },
       { date: "2026-10-03", isWorkday: false, label: "National" },
       { date: "2026-10-04", isWorkday: false, label: "Legal" },
       { date: "2026-10-05", isWorkday: true, clockIn: "09:30" },
@@ -288,6 +289,12 @@ describe("parseLeaveListPage", () => {
     expect(rows[4]).not.toHaveProperty("minutes");
   });
 
+  it("flags a range the list cut short, whose end date is missing", () => {
+    const rows = parseLeaveListPage(leaveListPage([row({ id: "57", date: "11/24/2026～", amount: "4day(s)" }), row({ id: "3", date: "12/29/2025 ～ 12/31/2025", amount: "3day(s)" })]));
+    expect(rows[0]).toMatchObject({ from: "2026-11-24", to: "2026-11-24", days: 4, openEnded: true });
+    expect(rows[1]).not.toHaveProperty("openEnded");
+  });
+
   it("keeps Jobcan's wording for the status", () => {
     const [request] = parseLeaveListPage(leaveListPage([row({ status: "Something new" })]));
     expect(request).toMatchObject({ status: "pending", statusText: "Something new" });
@@ -304,5 +311,16 @@ describe("parseLeaveListPage", () => {
     const fewer = leaveListPage([row()]).replace(/<td class="align-middle text-break">[^<]*<\/td>/, "");
     expect(() => parseLeaveListPage(fewer)).toThrow(/6 columns, expected 7/);
     expect(() => parseLeaveListPage(leaveListPage([row({ date: "soon" })]))).toThrow(/no readable date/);
+  });
+});
+
+describe("parseLeaveInfoPage", () => {
+  it("reads the range, with the spaces the request page puts in its dates", () => {
+    expect(parseLeaveInfoPage(leaveInfoPage("11 / 24 / 2026 (Tue)～11 / 27 / 2026 (Fri)"))).toEqual({ from: "2026-11-24", to: "2026-11-27" });
+    expect(parseLeaveInfoPage(leaveInfoPage("11 / 10 / 2026 (Tue)"))).toEqual({ from: "2026-11-10", to: "2026-11-10" });
+  });
+
+  it("fails loudly when the page has no dates", () => {
+    expect(() => parseLeaveInfoPage("<html><body>maintenance</body></html>")).toThrow(ParseError);
   });
 });

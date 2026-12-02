@@ -32,6 +32,7 @@ import {
   parseHolidayWorkFormPage,
   parseHolidayWorkListPage,
   parseLeaveFormPage,
+  parseLeaveInfoPage,
   parseLeaveListPage,
   parseRecordResult,
   parseReviewPage,
@@ -200,9 +201,16 @@ export class HttpJobcanClient implements JobcanClient {
   async listLeaveRequests(range?: DateRange): Promise<LeaveRequest[]> {
     const today = await this.getToday();
     const window = range ?? { from: addDays(today, -LIST_DAYS_BACK), to: addDays(today, LIST_DAYS_AHEAD) };
-    const rows = parseLeaveListPage((await this.page(`/employee/holiday/?${termQuery(window)}`)).body);
+    const listed = parseLeaveListPage((await this.page(`/employee/holiday/?${termQuery(window)}`)).body);
+    const rows = await Promise.all(listed.map((row) => (row.openEnded ? this.withFullRange(row) : row)));
     const { holidays, hourlyLeaveDayMinutes } = await this.leaveFormPage();
     return rows.map((row) => toLeaveRequest(row, holidays, hourlyLeaveDayMinutes));
+  }
+
+  /** A list row whose range the list cut short, completed from the request's own page. */
+  private async withFullRange(row: LeaveListRow): Promise<LeaveListRow> {
+    const { to } = parseLeaveInfoPage((await this.page(`/employee/holiday/info?applied_id=${row.id}`)).body);
+    return { ...row, to };
   }
 
   async getLeaveRequest(id: string): Promise<LeaveRequest | undefined> {

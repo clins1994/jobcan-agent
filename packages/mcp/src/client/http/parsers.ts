@@ -64,6 +64,9 @@ export function parseAttendancePage(html: string): AttendancePage {
     const day: TimesheetDay = { date, isWorkday: label === "" };
     if (label) day.label = label;
     if (/jbc-table-warning/.test(row.getAttribute("class") ?? "")) day.pendingApproval = true;
+    const leaveLink = cells[ATTENDANCE_COLUMNS - 1]!.querySelector('a[href*="applied_id="]');
+    const leaveId = /applied_id=(\d+)/.exec(leaveLink?.getAttribute("href") ?? "")?.[1];
+    if (leaveId) day.leaveRequestId = leaveId;
     if (isTime(text(3))) day.clockIn = text(3);
     if (isTime(text(4))) day.clockOut = text(4);
     const worked = minutes(text(5));
@@ -384,14 +387,21 @@ export interface LeaveListRow {
   minutes?: number;
   time?: { start: string; end: string };
   reason?: string;
+  /**
+   * The list shows a range of several days as its first date and a dangling "～", with
+   * no end date. `to` is then only the first date; the end is on the request's own page.
+   */
+  openEnded?: boolean;
 }
 
 const LEAVE_LIST_COLUMNS = 7;
+const RANGE_MARK = /[～~〜]/;
 
 /** Reads every date in a cell, whichever of Jobcan's formats it uses. */
 export function datesIn(text: string): PlainDate[] {
   const found: PlainDate[] = [];
-  const pattern = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})|(\d{1,2})\/(\d{1,2})\/(\d{4})/g;
+  // the detail page spaces its dates out ("11 / 24 / 2026"), the list does not
+  const pattern = /(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})|(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/g;
   for (const m of text.matchAll(pattern)) {
     const [y, mo, d] = m[1] ? [m[1], m[2], m[3]] : [m[6], m[4], m[5]];
     const date = `${y}-${mo!.padStart(2, "0")}-${d!.padStart(2, "0")}`;
@@ -440,9 +450,22 @@ export function parseLeaveListPage(html: string): LeaveListRow[] {
       ...(datesIn(text(4))[0] ? { requestedOn: datesIn(text(4))[0] } : {}),
       ...(amount ? { days: Number(amount[1]) } : length !== undefined && length > 0 ? { minutes: length, time: { start: span![1]!, end: span![2]! } } : {}),
       ...(text(6) ? { reason: text(6) } : {}),
+      ...(dates.length === 1 && RANGE_MARK.test(text(1)) ? { openEnded: true } : {}),
     });
   }
   return rows;
+}
+
+/** The dates a request covers, from its own page (`/employee/holiday/info`). */
+export function parseLeaveInfoPage(html: string): { from: PlainDate; to: PlainDate } {
+  for (const row of parse(html).querySelectorAll("tr")) {
+    const heading = clean(row.querySelector("th")?.text);
+    if (!/desired.*date|希望日/i.test(heading)) continue;
+    const dates = datesIn(clean(row.querySelector("td")?.text));
+    if (dates.length === 0) break;
+    return { from: dates[0]!, to: dates.at(-1)! };
+  }
+  throw new ParseError("leave request", "the request page has no readable dates");
 }
 
 // --- holiday work ----------------------------------------------------------------

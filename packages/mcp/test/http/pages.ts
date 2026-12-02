@@ -11,6 +11,8 @@ export interface DayRow {
   worked?: string;
   rest?: string;
   status?: string;
+  /** The leave request the status links to. */
+  requestId?: string;
 }
 
 export function attendancePage(days: DayRow[], balances: [string, string][] = []): string {
@@ -22,7 +24,7 @@ export function attendancePage(days: DayRow[], balances: [string, string][] = []
       <a href="/employee/holiday/new?holiday_year=${y}&holiday_month=${m}&holiday_day=${day}" class="dropdown-item">Vacation Requests</a></div></td>
       <td>${d.label ?? ""}</td><td>10:00～19:00</td><td>${d.clockIn ?? ""}</td><td>${d.clockOut ?? ""}</td><td>${d.worked ?? ""}</td>
       <td></td><td></td><td></td><td>${d.rest ?? ""}</td>
-      <td><div data-toggle="tooltip" title="">${d.status ? `<a href="/employee/holiday/info?applied_id=9"><font>${d.status}</font></a>` : ""}</div></td></tr>`;
+      <td><div data-toggle="tooltip" title="">${d.status ? `<a href="/employee/holiday/info?applied_id=${d.requestId ?? "9"}"><font>${d.status}</font></a>` : ""}</div></td></tr>`;
   };
   const balanceRows = balances
     .map(([label, value]) => `<tr><th scope="row" class="jbc-text-sub">${label}</th><td><span class="info-content">${value}</span></td></tr>`)
@@ -160,3 +162,11 @@ export function signInPage(options: { captcha?: boolean; error?: string; token?:
 }
 
 export const employeeHome = `<!DOCTYPE html><html lang="en"><body><div class="jbc-container"><h1>MyPage</h1></div></body></html>`;
+
+/** A request's own page, as far as the parsers read it: the dates row. */
+export function leaveInfoPage(dates: string): string {
+  return `<!DOCTYPE html><html lang="en"><body><div class="jbc-container"><table class="table jbc-table">
+    <tr><th scope="row" class="jbc-text-sub jbc-title text-nowrap text-right"><span class="jbc-title-text">Vacation Name</span></th><td>Bereavement leave (full day)</td></tr>
+    <tr><th scope="row" class="jbc-text-sub jbc-title text-nowrap text-right"><span class="jbc-title-text">Desired Vacation Date</span></th><td>${dates}</td></tr>
+    </table></div></body></html>`;
+}

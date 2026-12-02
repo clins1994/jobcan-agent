@@ -115,6 +115,13 @@ describe("leave", () => {
     expect(p.days.find((d) => d.date === "2026-09-16")?.decision).toBe("record");
   });
 
+  it("skips a day the timesheet marks with a request, even when the request's dates were misread", () => {
+    const timesheet = sheet("2026-09").map((d) => (d.date === "2026-09-17" || d.date === "2026-09-18" ? { ...d, leaveRequestId: "57" } : d));
+    const requests = [request("2026-09-17", { id: "57", status: "approved", days: 2 })];
+    const p = plan({}, context({ timesheet, requests }));
+    expect(p.days.find((d) => d.date === "2026-09-18")).toMatchObject({ skipReason: "full_day_leave", detail: "57" });
+  });
+
   it("works the rest of the day around hourly leave at the start", () => {
     const requests = [request("2026-09-04", { id: "9", unit: "hourly", days: 0.5, time: { start: "10:00", end: "14:00" } })];
     const day = plan({}, context({ requests })).days.find((d) => d.date === "2026-09-04");

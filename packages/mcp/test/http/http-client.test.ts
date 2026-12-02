@@ -4,7 +4,7 @@ import { HttpJobcanClient } from "../../src/client/http/http-client.js";
 import { Session } from "../../src/client/http/session.js";
 import { planLeave, recordAttendance, replaceLeave } from "../../src/usecases/leave.js";
 import { credentials, fakeServer, type FakeServerOptions } from "./fake-server.js";
-import { attendancePage, HOLIDAYS, leaveFormPage, leaveListPage, type DayRow } from "./pages.js";
+import { attendancePage, HOLIDAYS, leaveFormPage, leaveInfoPage, leaveListPage, type DayRow } from "./pages.js";
 
 const NOW = new Date("2026-09-29T03:00:00Z"); // midday in Japan
 
@@ -150,6 +150,23 @@ describe("reads", () => {
     const [wide, narrow] = served(server, "/employee/holiday/").map((r) => Object.fromEntries(new URL(r.url).searchParams));
     expect(wide).toMatchObject({ search_type: "term", "from[y]": "2026", "from[m]": "4", "to[y]": "2027", "to[m]": "9" });
     expect(narrow).toMatchObject({ "from[m]": "10", "from[d]": "1", "to[m]": "10", "to[d]": "31" });
+  });
+
+  it("reads the end of a range the list cut short from the request's own page", async () => {
+    const { server, client } = setup({
+      pages: {
+        ...pages,
+        "/employee/holiday/": leaveListPage([
+          { id: "57", date: "11/24/2026～", status: "Approved", type: "Annual leave (full day)", requested: "11/20/2026", amount: "4day(s)", reason: "" },
+          { id: "31", date: "10/06/2026", status: "Requesting", type: "Annual leave (full day)", requested: "09/20/2026", amount: "1day(s)", reason: "" },
+        ]),
+        "/employee/holiday/info": leaveInfoPage("11 / 24 / 2026 (Tue)～11 / 27 / 2026 (Fri)"),
+      },
+    });
+    const [range, single] = await client.listLeaveRequests();
+    expect(range).toMatchObject({ id: "57", from: "2026-11-24", to: "2026-11-27", days: 4 });
+    expect(single).toMatchObject({ id: "31", from: "2026-10-06", to: "2026-10-06" });
+    expect(served(server, "/employee/holiday/info").map((r) => new URL(r.url).searchParams.get("applied_id"))).toEqual(["57"]);
   });
 
   it("finds one request by id", async () => {

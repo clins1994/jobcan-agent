@@ -105,6 +105,8 @@ export interface TimesheetDay {
   workedMinutes?: number;
   /** A manual record still waiting for approval. */
   pendingApproval?: boolean;
+  /** The leave request Jobcan marks on this day, pending or approved. */
+  leaveRequestId?: string;
 }
 
 /** A place to clock in from, as the company configured it. */
